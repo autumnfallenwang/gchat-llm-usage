@@ -33,3 +33,15 @@ export const PROVIDERS: Record<string, string> = {
   anthropic: "Claude",
   "openai-codex": "Codex",
 };
+
+/**
+ * Each family's logo on its alert card: the site's own app icon, a square PNG, loaded by Chat from
+ * there. If one moves, the card shows no logo but still posts (ADR 0005).
+ */
+export const LOGOS: Record<string, string> = {
+  anthropic: "https://claude.ai/apple-touch-icon.png",
+  "openai-codex": "https://openai.com/apple-icon.png",
+};
+
+/** A pause between one run's posts, to keep under the webhook's rate limit (about 1 a second). */
+export const POST_GAP_MS = 1100;

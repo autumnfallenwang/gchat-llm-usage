@@ -5,6 +5,8 @@ import {
   FETCH_TIMEOUT_MS,
   GCHAT_WEBHOOK_URL,
   LLMGW_URL,
+  LOGOS,
+  POST_GAP_MS,
   PROVIDERS,
   STATE_PATH,
   TIME_ZONE,
@@ -28,13 +30,15 @@ async function main(): Promise<void> {
     now: new Date(),
     timeZone: TIME_ZONE,
     names: PROVIDERS,
+    logos: LOGOS,
   });
 
   // State is saved only after every message is sent: a failed post is retried by the next run.
-  for (const message of messages) {
+  for (const [i, message] of messages.entries()) {
     if (DRY_RUN) {
       process.stdout.write(`---\n${message.text}\n`);
     } else {
+      if (i > 0) await new Promise((resolve) => setTimeout(resolve, POST_GAP_MS));
       await post(GCHAT_WEBHOOK_URL, message, FETCH_TIMEOUT_MS);
     }
   }

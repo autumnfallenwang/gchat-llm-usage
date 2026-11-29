@@ -30,9 +30,34 @@ export interface State {
   windows: Record<string, WindowState>;
 }
 
-/** One Chat message. Each is posted as a new message in the space, never a reply (ADR 0003). */
+/** How loud an alert is: picks the status color on its card (ADR 0005). */
+export type Tone = "info" | "warn" | "alert" | "ok";
+
+/** When a window resets: `Resets` **`Tue, Jan 8 · 11:00 PM EST`** `· in 16h 0m`. */
+export interface ResetLine {
+  /** `Resets`, or `Next reset` after a reset. */
+  lead: string;
+  /** `Tue, Jan 8 · 11:00 PM EST`, in the configured zone; null when llmgw doesn't know. */
+  at: string | null;
+  /** `in 16h 0m`, or `now`; null when `at` is. */
+  in: string | null;
+}
+
+/**
+ * One alert, posted as a compact card: the family's logo, the window above, the status in bold
+ * and color, the reset time below (ADR 0005). Each is a new message, never a reply (ADR 0003).
+ */
 export interface Message {
+  /** The whole alert on one plain line, for notifications and anywhere the card can't show. */
   text: string;
+  /** The window: `Codex weekly`. */
+  title: string;
+  /** `🟠 92% used · 8% left`. */
+  status: string;
+  tone: Tone;
+  reset: ResetLine;
+  /** The family's logo, if there is one for it. */
+  logo: { url: string; alt: string } | null;
 }
 
 export interface Format {
@@ -40,6 +65,8 @@ export interface Format {
   timeZone: string;
   /** Display names by provider (`anthropic` → `Claude`). */
   names: Record<string, string>;
+  /** Logo image URLs by provider. */
+  logos: Record<string, string>;
 }
 
 export function bucketOf(used: number): number {
@@ -95,12 +122,37 @@ export function decide(
   return { messages, next };
 }
 
-// ── Message text (Google Chat: *bold*) ─────────────────────────────────────────
+// ── Message content ─────────────────────────────────────────────────────────────
+
+function name(w: Window, fmt: Format): string {
+  return fmt.names[w.provider] ?? w.provider;
+}
 
 function label(w: Window, fmt: Format): string {
-  const name = fmt.names[w.provider] ?? w.provider;
   const period = w.period === "5h" ? "5-hour" : w.period;
-  return `${name} ${period}${w.scope === "all models" ? "" : ` (${w.scope})`}`;
+  return `${name(w, fmt)} ${period}${w.scope === "all models" ? "" : ` (${w.scope})`}`;
+}
+
+/** An alert for `w`: `mark` is the emoji before the status, which the plain line starts with too. */
+function message(
+  w: Window,
+  fmt: Format,
+  mark: string,
+  tone: Tone,
+  status: string,
+  lead: string,
+): Message {
+  const title = label(w, fmt);
+  const reset = resetLine(lead, w.resetsAt, fmt);
+  const url = fmt.logos[w.provider];
+  return {
+    text: `${mark} ${title}: ${status}. ${reset.at ? `${lead} ${reset.at} (${reset.in})` : "Reset time unknown"}.`,
+    title,
+    status: `${mark} ${status}`,
+    tone,
+    reset,
+    logo: url ? { url, alt: name(w, fmt) } : null,
+  };
 }
 
 function pct(n: number): string {
@@ -118,41 +170,44 @@ function relative(ms: number): string {
   return hours % 24 ? `in ${days}d ${hours % 24}h` : `in ${days}d`;
 }
 
-export function when(resetsAt: string | null, fmt: Format): string {
+/** One part of a date in the configured zone, with Intl's narrow no-break spaces made plain. */
+function datePart(t: number, fmt: Format, opts: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: fmt.timeZone, ...opts })
+    .format(new Date(t))
+    .replace(/\s/g, " ");
+}
+
+/**
+ * `Tue, Jan 8 · 11:00 PM EST`, in the configured zone: Chat can't show a time in each reader's own
+ * zone (ADR 0005). The zone's short name follows daylight saving (`EDT` in summer).
+ */
+export function resetLine(lead: string, resetsAt: string | null, fmt: Format): ResetLine {
   const t = resetsAt ? Date.parse(resetsAt) : Number.NaN;
-  if (!Number.isFinite(t)) return "reset time unknown";
-  const at = new Intl.DateTimeFormat("en-US", {
-    timeZone: fmt.timeZone,
-    weekday: "short",
-    month: "short",
-    day: "numeric",
+  if (!Number.isFinite(t)) return { lead, at: null, in: null };
+  const day = datePart(t, fmt, { weekday: "short", month: "short", day: "numeric" });
+  const time = datePart(t, fmt, {
     hour: "numeric",
     minute: "2-digit",
     timeZoneName: "short",
-  }).format(new Date(t));
-  return `${at} (${relative(t - fmt.now.getTime())})`;
+  });
+  return { lead, at: `${day} · ${time}`, in: relative(t - fmt.now.getTime()) };
 }
 
 function crossed(w: Window, bucket: number, fmt: Format): Message {
-  const left = Math.max(0, 100 - w.used);
-  let text: string;
   if (w.used >= 100) {
-    text = `⛔ *${label(w, fmt)}* limit reached: ${pct(w.used)} used. Resets ${when(w.resetsAt, fmt)}.`;
-  } else {
-    const icon = bucket >= 95 ? "🔴" : bucket >= 80 ? "🟠" : "🟡";
-    text = `${icon} *${label(w, fmt)}*: ${pct(w.used)} used (crossed ${bucket}%). ${pct(left)} left, resets ${when(w.resetsAt, fmt)}.`;
+    return message(w, fmt, "⛔", "alert", `Limit reached · ${pct(w.used)} used`, "Resets");
   }
-  return { text };
+  // Below 80% the status keeps the plain text color, so the alerts that matter stand out.
+  const [mark, tone]: [string, Tone] =
+    bucket >= 95 ? ["🔴", "alert"] : bucket >= 80 ? ["🟠", "warn"] : ["🟡", "info"];
+  const left = pct(Math.max(0, 100 - w.used));
+  return message(w, fmt, mark, tone, `${pct(w.used)} used · ${left} left`, "Resets");
 }
 
 function reset(w: Window, fmt: Format): Message {
-  return {
-    text: `🟢 *${label(w, fmt)}* reset: ${pct(w.used)} used. Next reset ${when(w.resetsAt, fmt)}.`,
-  };
+  return message(w, fmt, "🟢", "ok", `Reset · ${pct(w.used)} used`, "Next reset");
 }
 
 function newWindow(w: Window, fmt: Format): Message {
-  return {
-    text: `🆕 Now watching *${label(w, fmt)}*: ${pct(w.used)} used, resets ${when(w.resetsAt, fmt)}.`,
-  };
+  return message(w, fmt, "🆕", "info", `Now watching · ${pct(w.used)} used`, "Resets");
 }

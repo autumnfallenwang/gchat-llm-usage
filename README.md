@@ -9,16 +9,25 @@ state, posts what's new and exits ([ADR 0002](docs/adr/0002-cronjob-polling-llmg
 
 ## What it posts
 
-- **First run:** nothing. It records where each window is, so thresholds already passed aren't alerted on.
-- **A threshold crossed:** `🟠 *Codex weekly*: 92% used (crossed 90%). 8% left, resets Mon, Jan 7, 11:00 PM EST (in 16h 0m).`
-  Only the highest threshold crossed since the last run, and never the same one twice in a period. 🟡 below 80%,
-  🟠 80–90%, 🔴 95%.
-- **The limit reached:** `⛔ *Codex weekly* limit reached: 100% used. Resets …`
-- **A reset:** `🟢 *Codex weekly* reset: 0% used. Next reset …`
-- **A window llmgw starts reporting** (say, a 5-hour one after a plan change): `🆕 Now watching …`
+Each alert is a compact card: the family's logo, the window, the status in bold, and when the window resets
+([ADR 0005](docs/adr/0005-alerts-as-compact-cards.md)):
 
-Every alert is a new message at the bottom of the space, never a reply in a thread. Which windows exist is read from
-llmgw, never assumed ([ADR 0003](docs/adr/0003-thresholds-resets-and-state.md)).
+```
+[Codex logo]  Codex weekly
+              🟠 92% used · 8% left
+              Resets Mon, Jan 7 · 11:00 PM EST · in 16h 0m
+```
+
+- **First run:** nothing. It records where each window is, so thresholds already passed aren't alerted on.
+- **A threshold crossed:** `🟡 72% used · 28% left` below 80%, `🟠` 80–90% in orange, `🔴` 95% in red. Only the
+  highest threshold crossed since the last run, and never the same one twice in a period.
+- **The limit reached:** `⛔ Limit reached · 100% used`, in red.
+- **A reset:** `🟢 Reset · 0% used`, in green, with the next reset time.
+- **A window llmgw starts reporting** (say, a 5-hour one after a plan change): `🆕 Now watching · 30% used`.
+
+Times are in `TIME_ZONE` (EST/EDT by default); Chat can't show them in each reader's own zone. Phone notifications
+show the same alert on one plain line. Every alert is a new message at the bottom of the space, never a reply in a
+thread. Which windows exist is read from llmgw, never assumed ([ADR 0003](docs/adr/0003-thresholds-resets-and-state.md)).
 
 ## Develop
 
@@ -26,7 +35,7 @@ Needs Node 26 and pnpm 10.
 
 ```sh
 pnpm install
-pnpm dry-run      # against the live llmgw from arch; prints messages instead of posting, state in ./state.json
+pnpm dry-run      # against the live llmgw from arch; prints each alert's plain line instead of posting, state in ./state.json
 pnpm test         # no network needed
 pnpm lint
 pnpm typecheck
