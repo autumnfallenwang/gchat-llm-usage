@@ -3,13 +3,16 @@
 
 import type { Message, Tone } from "./rules.js";
 
-/** Status colors on the card. `info` keeps Chat's own text color (ADR 0005). */
-const COLORS: Record<Tone, string | null> = {
-  info: null,
+/** Each tone's color: the used part of the bar, and the status text from 80% up (ADR 0005). */
+const COLORS: Record<Tone, string> = {
+  info: "#f9ab00",
   warn: "#e8710a",
   alert: "#d93025",
   ok: "#188038",
 };
+/** The unused part of the bar: a gray light shade, which reads as an empty track in light and dark mode. */
+const TRACK_COLOR = "#80868b";
+const BAR_CELLS = 10;
 
 /** A webhook gets 429 if it posts again too soon after the last message (about 1 a second). */
 const RATE_LIMIT_WAIT_MS = 2000;
@@ -20,12 +23,25 @@ function html(text: string): string {
 }
 
 /**
+ * `███████░░░`: a cell a tenth, rounded down, so 95% isn't drawn full; only the limit is. Both parts
+ * are block characters of one width, so the bar is always the same length.
+ */
+export function bar(used: number, tone: Tone): string {
+  const full = used >= 100 ? BAR_CELLS : Math.max(0, Math.floor(used / (100 / BAR_CELLS)));
+  const cells = (color: string, char: string, n: number) =>
+    n > 0 ? `<font color="${color}">${char.repeat(n)}</font>` : "";
+  return cells(COLORS[tone], "█", full) + cells(TRACK_COLOR, "░", BAR_CELLS - full);
+}
+
+/**
  * The webhook body: the alert as one compact card, with no text above it. `fallbackText` is the
  * plain line Chat shows where the card can't be, such as notifications (ADR 0005).
  */
 export function body(message: Message): object {
-  const color = COLORS[message.tone];
-  const status = `<b>${html(message.status)}</b>`;
+  // Below 80% the status keeps Chat's own text color, so the alerts that matter stand out.
+  const bold = `<b>${html(message.status)}</b>`;
+  const status =
+    message.tone === "info" ? bold : `<font color="${COLORS[message.tone]}">${bold}</font>`;
   const { lead, at, in: inTime } = message.reset;
   const reset = at
     ? `${html(lead)} <b>${html(at)}</b> · ${html(inTime ?? "")}`
@@ -45,7 +61,7 @@ export function body(message: Message): object {
                       startIcon: { iconUrl: message.logo.url, altText: message.logo.alt },
                     }),
                     topLabel: message.title,
-                    text: color ? `<font color="${color}">${status}</font>` : status,
+                    text: `${bar(message.used, message.tone)} ${status}`,
                     bottomLabelText: { text: reset },
                     wrapText: true,
                   },

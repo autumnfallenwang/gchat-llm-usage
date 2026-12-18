@@ -9,24 +9,28 @@ state, posts what's new and exits ([ADR 0002](docs/adr/0002-cronjob-polling-llmg
 
 ## What it posts
 
-Each alert is a compact card: the family's logo, the window, the status in bold, and when the window resets
-([ADR 0005](docs/adr/0005-alerts-as-compact-cards.md)):
+Each alert is a compact card: the logo, the window, a bar of how much is used with the figure in bold, and when the
+window resets ([ADR 0005](docs/adr/0005-alerts-as-compact-cards.md)):
 
 ```
 [Codex logo]  Codex weekly
-              🟠 92% used · 8% left
+              █████████░ 92% used
               Resets Mon, Jan 7 · 11:00 PM EST · in 16h 0m
 ```
 
+The bar's used part is yellow below 80%, orange at 80–90%, red at 95% and the limit, and green on a reset; the rest
+is a gray `░` track. A window for one model names it next to the family (`Claude Fable weekly`), and Claude Fable
+has its own logo: the Claude icon with an F badge, from [`assets/`](assets/).
+
 - **First run:** nothing. It records where each window is, so thresholds already passed aren't alerted on.
-- **A threshold crossed:** `🟡 72% used · 28% left` below 80%, `🟠` 80–90% in orange, `🔴` 95% in red. Only the
-  highest threshold crossed since the last run, and never the same one twice in a period.
-- **The limit reached:** `⛔ Limit reached · 100% used`, in red.
-- **A reset:** `🟢 Reset · 0% used`, in green, with the next reset time.
-- **A window llmgw starts reporting** (say, a 5-hour one after a plan change): `🆕 Now watching · 30% used`.
+- **A threshold crossed:** `72% used`, with a yellow, orange or red bar. Only the highest threshold crossed since the
+  last run, and never the same one twice in a period.
+- **The limit reached:** `Limit reached · 100% used`, with a full red bar.
+- **A reset:** `Reset · 0% used`, in green, with the next reset time.
+- **A window llmgw starts reporting** (say, a 5-hour one after a plan change): `Now watching · 30% used`.
 
 Times are in `TIME_ZONE` (EST/EDT by default); Chat can't show them in each reader's own zone. Phone notifications
-show the same alert on one plain line. Every alert is a new message at the bottom of the space, never a reply in a
+show the same alert on one plain line, with a colored dot (`🟠 Codex weekly: 92% used. Resets …`). Every alert is a new message at the bottom of the space, never a reply in a
 thread. Which windows exist is read from llmgw, never assumed ([ADR 0003](docs/adr/0003-thresholds-resets-and-state.md)).
 
 ## Develop

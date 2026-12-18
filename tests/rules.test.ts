@@ -8,6 +8,7 @@ const fmt: Format = {
   names: { anthropic: "Claude", "openai-codex": "Codex" },
   logos: {
     anthropic: "https://example.com/claude.png",
+    "anthropic|Fable": "https://example.com/claude-fable.png",
     "openai-codex": "https://example.com/codex.png",
   },
 };
@@ -90,7 +91,7 @@ describe("decide", () => {
     const state = stateAfter(families(45, 12.5, 85));
     const r = decide(state, families(45, 12.5, 92), fmt);
     expect(texts(r)).toEqual([
-      "🟠 Codex weekly: 92% used · 8% left. Resets Mon, Jan 7 · 11:00 PM EST (in 16h 0m).",
+      "🟠 Codex weekly: 92% used. Resets Mon, Jan 7 · 11:00 PM EST (in 16h 0m).",
     ]);
     expect(decide(r.next, families(45, 12.5, 93), fmt).messages).toEqual([]);
   });
@@ -98,14 +99,14 @@ describe("decide", () => {
   it("names only the highest threshold when several were crossed between runs", () => {
     const state = stateAfter(families(45, 12.5, 85));
     expect(texts(decide(state, families(72, 12.5, 85), fmt))).toEqual([
-      "🟡 Claude weekly: 72% used · 28% left. Resets Thu, Jan 10 · 5:00 AM EST (in 2d 22h).",
+      "🟡 Claude weekly: 72% used. Resets Thu, Jan 10 · 5:00 AM EST (in 2d 22h).",
     ]);
   });
 
   it("marks 95% red and 100% as the limit reached", () => {
     const state = stateAfter(families(45, 12.5, 85));
     expect(texts(decide(state, families(45, 12.5, 95.4), fmt))[0]).toMatch(
-      /^🔴 Codex weekly: 95\.4% used · 4\.6% left\./,
+      /^🔴 Codex weekly: 95\.4% used\./,
     );
     expect(texts(decide(state, families(45, 12.5, 100), fmt))).toEqual([
       "⛔ Codex weekly: Limit reached · 100% used. Resets Mon, Jan 7 · 11:00 PM EST (in 16h 0m).",
@@ -192,12 +193,28 @@ describe("decide", () => {
   it("gives each alert its card: window, status, tone, reset time and logo", () => {
     const state = stateAfter(families(45, 12.5, 85));
     expect(decide(state, families(45, 12.5, 95.4), fmt).messages[0]).toEqual({
-      text: "🔴 Codex weekly: 95.4% used · 4.6% left. Resets Mon, Jan 7 · 11:00 PM EST (in 16h 0m).",
+      text: "🔴 Codex weekly: 95.4% used. Resets Mon, Jan 7 · 11:00 PM EST (in 16h 0m).",
       title: "Codex weekly",
-      status: "🔴 95.4% used · 4.6% left",
+      status: "95.4% used",
+      used: 95.4,
       tone: "alert",
       reset: { lead: "Resets", at: "Mon, Jan 7 · 11:00 PM EST", in: "in 16h 0m" },
       logo: { url: "https://example.com/codex.png", alt: "Codex" },
+    });
+  });
+
+  it("names a one-model window's model next to the family, with that model's logo", () => {
+    const state = stateAfter(families(45, 12.5, 85));
+    const [m] = decide(state, families(45, 21, 85), fmt).messages;
+    expect(m).toMatchObject({
+      text: "🟡 Claude Fable weekly: 21% used. Resets Thu, Jan 10 · 5:00 AM EST (in 2d 22h).",
+      title: "Claude Fable weekly",
+      logo: { url: "https://example.com/claude-fable.png", alt: "Claude Fable" },
+    });
+    const [all] = decide(state, families(52, 12.5, 85), fmt).messages;
+    expect(all).toMatchObject({
+      title: "Claude weekly",
+      logo: { url: "https://example.com/claude.png", alt: "Claude" },
     });
   });
 
@@ -231,7 +248,7 @@ describe("decide", () => {
     const noLogos = { ...fmt, logos: {} };
     const state = decide(null, noReset(85), noLogos).next;
     const [m] = decide(state, noReset(92), noLogos).messages;
-    expect(m?.text).toBe("🟠 Codex weekly: 92% used · 8% left. Reset time unknown.");
+    expect(m?.text).toBe("🟠 Codex weekly: 92% used. Reset time unknown.");
     expect(m?.reset).toEqual({ lead: "Resets", at: null, in: null });
     expect(m?.logo).toBeNull();
   });

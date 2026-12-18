@@ -35,11 +35,15 @@ export const PROVIDERS: Record<string, string> = {
 };
 
 /**
- * Each family's logo on its alert card: the site's own app icon, a square PNG, loaded by Chat from
- * there. If one moves, the card shows no logo but still posts (ADR 0005).
+ * The logo on each alert card, a square PNG that Chat loads from its URL: by `provider|scope` for a
+ * window that covers one model, else by provider. A family's is its site's own app icon. Claude
+ * Fable's is that icon with an F badge, kept in this repo's `assets/` and loaded from GitHub. If
+ * one moves, the card shows no logo but still posts (ADR 0005).
  */
 export const LOGOS: Record<string, string> = {
   anthropic: "https://claude.ai/apple-touch-icon.png",
+  "anthropic|Fable":
+    "https://raw.githubusercontent.com/autumnfallenwang/gchat-llm-usage/main/assets/claude-fable.png",
   "openai-codex": "https://openai.com/apple-icon.png",
 };
 

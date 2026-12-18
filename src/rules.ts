@@ -30,7 +30,7 @@ export interface State {
   windows: Record<string, WindowState>;
 }
 
-/** How loud an alert is: picks the status color on its card (ADR 0005). */
+/** How loud an alert is: picks the colors of the bar and the status on its card (ADR 0005). */
 export type Tone = "info" | "warn" | "alert" | "ok";
 
 /** When a window resets: `Resets` **`Tue, Jan 8 · 11:00 PM EST`** `· in 16h 0m`. */
@@ -44,19 +44,21 @@ export interface ResetLine {
 }
 
 /**
- * One alert, posted as a compact card: the family's logo, the window above, the status in bold
- * and color, the reset time below (ADR 0005). Each is a new message, never a reply (ADR 0003).
+ * One alert, posted as a compact card: the logo, the window above, a bar of the share used and the
+ * status in bold, the reset time below (ADR 0005). Each is a new message, never a reply (ADR 0003).
  */
 export interface Message {
   /** The whole alert on one plain line, for notifications and anywhere the card can't show. */
   text: string;
-  /** The window: `Codex weekly`. */
+  /** The window: `Codex weekly`, `Claude Fable weekly`. */
   title: string;
-  /** `🟠 92% used · 8% left`. */
+  /** `92% used`, `Limit reached · 100% used`. Only what's used: "left" too read as a second figure. */
   status: string;
+  /** Share of the allowance used, 0–100, for the card's bar. */
+  used: number;
   tone: Tone;
   reset: ResetLine;
-  /** The family's logo, if there is one for it. */
+  /** The window's logo (its model's, else its family's), if there is one. */
   logo: { url: string; alt: string } | null;
 }
 
@@ -65,7 +67,7 @@ export interface Format {
   timeZone: string;
   /** Display names by provider (`anthropic` → `Claude`). */
   names: Record<string, string>;
-  /** Logo image URLs by provider. */
+  /** Logo image URLs by `provider|scope` for one model's windows, else by provider. */
   logos: Record<string, string>;
 }
 
@@ -128,12 +130,18 @@ function name(w: Window, fmt: Format): string {
   return fmt.names[w.provider] ?? w.provider;
 }
 
+/** `Claude weekly`, or `Claude Fable weekly` for a window that covers one model. */
 function label(w: Window, fmt: Format): string {
   const period = w.period === "5h" ? "5-hour" : w.period;
-  return `${name(w, fmt)} ${period}${w.scope === "all models" ? "" : ` (${w.scope})`}`;
+  return `${model(w, fmt)} ${period}`;
 }
 
-/** An alert for `w`: `mark` is the emoji before the status, which the plain line starts with too. */
+/** `Claude`, or `Claude Fable`: the model goes next to the family, where it's read first. */
+function model(w: Window, fmt: Format): string {
+  return w.scope === "all models" ? name(w, fmt) : `${name(w, fmt)} ${w.scope}`;
+}
+
+/** An alert for `w`: `mark` is the emoji the plain line starts with; the card has the bar instead. */
 function message(
   w: Window,
   fmt: Format,
@@ -144,14 +152,15 @@ function message(
 ): Message {
   const title = label(w, fmt);
   const reset = resetLine(lead, w.resetsAt, fmt);
-  const url = fmt.logos[w.provider];
+  const url = fmt.logos[`${w.provider}|${w.scope}`] ?? fmt.logos[w.provider];
   return {
     text: `${mark} ${title}: ${status}. ${reset.at ? `${lead} ${reset.at} (${reset.in})` : "Reset time unknown"}.`,
     title,
-    status: `${mark} ${status}`,
+    status,
+    used: w.used,
     tone,
     reset,
-    logo: url ? { url, alt: name(w, fmt) } : null,
+    logo: url ? { url, alt: model(w, fmt) } : null,
   };
 }
 
@@ -197,11 +206,10 @@ function crossed(w: Window, bucket: number, fmt: Format): Message {
   if (w.used >= 100) {
     return message(w, fmt, "⛔", "alert", `Limit reached · ${pct(w.used)} used`, "Resets");
   }
-  // Below 80% the status keeps the plain text color, so the alerts that matter stand out.
+  // Below 80% the bar is yellow and the status keeps the text color: the alerts that matter stand out.
   const [mark, tone]: [string, Tone] =
     bucket >= 95 ? ["🔴", "alert"] : bucket >= 80 ? ["🟠", "warn"] : ["🟡", "info"];
-  const left = pct(Math.max(0, 100 - w.used));
-  return message(w, fmt, mark, tone, `${pct(w.used)} used · ${left} left`, "Resets");
+  return message(w, fmt, mark, tone, `${pct(w.used)} used`, "Resets");
 }
 
 function reset(w: Window, fmt: Format): Message {

@@ -2,21 +2,22 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { body, errorReason, post } from "../src/gchat.js";
+import { bar, body, errorReason, post } from "../src/gchat.js";
 import type { Message } from "../src/rules.js";
 import { loadState, saveState } from "../src/state.js";
 
 const alert: Message = {
-  text: "🔴 Codex weekly: 95.4% used · 4.6% left. Resets Mon, Jan 7 · 11:00 PM EST (in 16h 0m).",
+  text: "🔴 Codex weekly: 95.4% used. Resets Mon, Jan 7 · 11:00 PM EST (in 16h 0m).",
   title: "Codex weekly",
-  status: "🔴 95.4% used · 4.6% left",
+  status: "95.4% used",
+  used: 95.4,
   tone: "alert",
   reset: { lead: "Resets", at: "Mon, Jan 7 · 11:00 PM EST", in: "in 16h 0m" },
   logo: { url: "https://example.com/codex.png", alt: "Codex" },
 };
 
 describe("alert card", () => {
-  it("is one compact card: logo, window, status in color, reset time; the plain line as fallback", () => {
+  it("is one compact card: logo, window, bar and status in color, reset time; the plain line as fallback", () => {
     expect(body(alert)).toEqual({
       fallbackText: alert.text,
       cardsV2: [
@@ -30,7 +31,9 @@ describe("alert card", () => {
                     decoratedText: {
                       startIcon: { iconUrl: "https://example.com/codex.png", altText: "Codex" },
                       topLabel: "Codex weekly",
-                      text: '<font color="#d93025"><b>🔴 95.4% used · 4.6% left</b></font>',
+                      text:
+                        '<font color="#d93025">█████████</font><font color="#80868b">░</font> ' +
+                        '<font color="#d93025"><b>95.4% used</b></font>',
                       bottomLabelText: {
                         text: "Resets <b>Mon, Jan 7 · 11:00 PM EST</b> · in 16h 0m",
                       },
@@ -50,10 +53,25 @@ describe("alert card", () => {
     (body(m) as { cardsV2: { card: { sections: { widgets: { decoratedText: unknown }[] }[] } }[] })
       .cardsV2[0]?.card.sections[0]?.widgets[0]?.decoratedText;
 
-  it("leaves an info alert in Chat's own text color, and drops a missing logo", () => {
-    const info: Message = { ...alert, tone: "info", logo: null };
+  it("leaves an info alert's status in Chat's own text color, and drops a missing logo", () => {
+    const info: Message = { ...alert, status: "72% used", used: 72, tone: "info", logo: null };
     expect(decorated(info)).not.toHaveProperty("startIcon");
-    expect(decorated(info)).toMatchObject({ text: "<b>🔴 95.4% used · 4.6% left</b>" });
+    expect(decorated(info)).toMatchObject({
+      text: '<font color="#f9ab00">███████</font><font color="#80868b">░░░</font> <b>72% used</b>',
+    });
+  });
+
+  it("draws a bar of ten cells, rounded down, full only at the limit", () => {
+    const cells = (used: number) => bar(used, "info").replace(/<[^>]+>/g, "");
+    expect(cells(0)).toBe("░░░░░░░░░░");
+    expect(cells(9.9)).toBe("░░░░░░░░░░");
+    expect(cells(10)).toBe("█░░░░░░░░░");
+    expect(cells(95)).toBe("█████████░");
+    expect(cells(99.9)).toBe("█████████░");
+    expect(cells(100)).toBe("██████████");
+    expect(cells(104)).toBe("██████████");
+    expect(bar(100, "alert")).toBe('<font color="#d93025">██████████</font>');
+    expect(bar(0, "ok")).toBe('<font color="#80868b">░░░░░░░░░░</font>');
   });
 
   it("escapes HTML and says when the reset time is unknown", () => {
@@ -63,7 +81,7 @@ describe("alert card", () => {
       reset: { lead: "Resets", at: null, in: null },
     };
     expect(decorated(odd)).toMatchObject({
-      text: '<font color="#d93025"><b>a &lt;b&gt; &amp; c</b></font>',
+      text: expect.stringMatching(/ <font color="#d93025"><b>a &lt;b&gt; &amp; c<\/b><\/font>$/),
       bottomLabelText: { text: "Reset time unknown" },
     });
   });
